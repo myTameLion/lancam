@@ -2,6 +2,7 @@
 // 模拟发布器：无真实媒体能力，用于集成测试观众端的信令链路、机位列表、统计面板与控制通路。
 // 用法：node scripts/mock-publisher.mjs --url ws://localhost:8080/ws --code 123456 --name MockCam-1 [--count 2]
 import { WebSocket } from "ws";
+import { randomUUID } from "node:crypto";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, a) => {
   if (v.startsWith("--")) acc.push([v.slice(2), a[i + 1] && !a[i + 1].startsWith("--") ? a[i + 1] : true]);
@@ -13,7 +14,7 @@ const code = String(args.code ?? "123456");
 const count = Number(args.count ?? 1);
 
 const cam = (n) => ({
-  id: `mock-${n}-${Math.random().toString(36).slice(2, 10)}`,
+  id: randomUUID(),
   name: `${args.name ?? "MockCam"}-${n}`,
 });
 

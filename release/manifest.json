@@ -1,0 +1,8 @@
+{
+  "version": "9781633-dirty",
+  "builtAt": "2026-11-28T06:52:22.826Z",
+  "layout": {
+    "server": "release/server/index.cjs",
+    "web": "release/web/dist"
+  }
+}

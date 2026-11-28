@@ -1,4 +1,4 @@
-# LanCam 一键回归（契约驱动开发规范第 4 步）
+﻿# LanCam 一键回归（契约驱动开发规范第 4 步）
 # 用法：pwsh ./scripts/check-all.ps1 [-Fast]
 #   -Fast：跳过 Android assembleDebug（仅跑单测），用于日常快速回归
 $ErrorActionPreference = "Stop"
