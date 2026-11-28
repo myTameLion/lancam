@@ -60,9 +60,17 @@ describe('静态托管', () => {
     const { root, parent } = makeWebDist();
     writeFileSync(join(parent, 'secret.txt'), 'top-secret');
     const { http } = await start({ staticRoot: root });
-    // 编码反斜杠穿越（..\）→ 403（URL 解析器不会归一化 %5c，防护逻辑真实生效）
-    const res = await fetch(`${http}/..%5csecret.txt`);
+    // 编码斜杠穿越（../）→ 403（URL 解析器不归一化 %2f，防护逻辑真实生效；跨平台一致）
+    const res = await fetch(`${http}/..%2fsecret.txt`);
     expect(res.status).toBe(403);
+    // 编码反斜杠穿越（..\）：win32 上是分隔符 → 403；posix 上是合法文件名字符 → 落 SPA 回退不泄露
+    const res5c = await fetch(`${http}/..%5csecret.txt`);
+    if (process.platform === 'win32') {
+      expect(res5c.status).toBe(403);
+    } else {
+      expect(res5c.status).toBe(200);
+      expect(await res5c.text()).not.toContain('top-secret');
+    }
     // %2e%2e 与未编码 /../ 均被 URL 解析器归一化为普通路径 → 落到 SPA 回退，同样不泄露内容
     for (const p of ['/%2e%2e/secret.txt', '/../secret.txt']) {
       const r = await fetch(`${http}${p}`);
