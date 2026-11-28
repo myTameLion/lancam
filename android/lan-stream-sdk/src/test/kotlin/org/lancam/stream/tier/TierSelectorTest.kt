@@ -139,4 +139,35 @@ class TierSelectorTest {
         assertEquals(Tier.TIER_2160P60, Tier.fromLabel("2160p60"))
         assertNull(Tier.fromLabel("auto"))
     }
+
+    // ───────────────────────── 画面比例（D-017，契约 1.1.0） ─────────────────────────
+
+    @Test
+    fun `resolveRatioTarget高度保持宽度取偶`() {
+        // 1080p 基准：16:9→1920x1080，4:3→1440x1080，1:1→1080x1080
+        assertEquals(1920 to 1080, TierSelector.resolveRatioTarget(Tier.TIER_1080P30, org.lancam.stream.AspectRatio.R16_9))
+        assertEquals(1440 to 1080, TierSelector.resolveRatioTarget(Tier.TIER_1080P30, org.lancam.stream.AspectRatio.R4_3))
+        assertEquals(1080 to 1080, TierSelector.resolveRatioTarget(Tier.TIER_1080P30, org.lancam.stream.AspectRatio.R1_1))
+        // 4K 基准：4:3→2880x2160，1:1→2160x2160
+        assertEquals(2880 to 2160, TierSelector.resolveRatioTarget(Tier.TIER_2160P30, org.lancam.stream.AspectRatio.R4_3))
+        assertEquals(2160 to 2160, TierSelector.resolveRatioTarget(Tier.TIER_2160P30, org.lancam.stream.AspectRatio.R1_1))
+    }
+
+    @Test
+    fun `availableRatios按相机能力裁剪`() {
+        // 典型双比例机型：16:9 与 4:3 都有、无方形
+        val typical = listOf(CameraSize(3840, 2160), CameraSize(1920, 1080), CameraSize(1440, 1080), CameraSize(1280, 720), CameraSize(640, 480))
+        val r = TierSelector.availableRatios(typical)
+        assertTrue(r.contains(org.lancam.stream.AspectRatio.R16_9))
+        assertTrue(r.contains(org.lancam.stream.AspectRatio.R4_3))
+        assertFalse(r.contains(org.lancam.stream.AspectRatio.R1_1))
+
+        // 支持方形输出的机型（1:1 在容差内）
+        val withSquare = typical + CameraSize(1080, 1080)
+        assertTrue(TierSelector.availableRatios(withSquare).contains(org.lancam.stream.AspectRatio.R1_1))
+
+        // 全部尺寸都不落在标准比例容差内的极端相机：兜底返回 16:9（引擎始终有可用比例）
+        val oddOnly = listOf(CameraSize(1024, 600), CameraSize(768, 600))
+        assertEquals(listOf(org.lancam.stream.AspectRatio.R16_9), TierSelector.availableRatios(oddOnly))
+    }
 }

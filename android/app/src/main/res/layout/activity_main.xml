@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 主界面：状态行 + 预览容器 + 底部控件（竖屏） -->
+<!-- 主界面：状态行（不参与自动隐藏）+ 预览容器 + 底部控件（竖屏，沉浸式下悬浮半透明按钮） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@color/bg_dark">
 
-    <!-- 顶部状态行：EngineState + 档位 + encFps/码率 -->
+    <!-- 顶部状态行：EngineState + 档位 + 画面比例 + encFps/码率（常显，不自动隐藏） -->
     <TextView
         android:id="@+id/status_text"
         android:layout_width="match_parent"
@@ -20,7 +20,7 @@
         android:singleLine="true"
         android:ellipsize="end" />
 
-    <!-- 中间预览容器（SurfaceViewRenderer 由引擎注入） -->
+    <!-- 中间预览容器（SurfaceViewRenderer 由引擎注入；点击重新唤起快捷控制区） -->
     <FrameLayout
         android:id="@+id/preview_container"
         android:layout_width="match_parent"
@@ -76,6 +76,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_scan"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -92,6 +94,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_connect"
                 android:textSize="13sp" />
 
@@ -102,6 +106,8 @@
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:enabled="false"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_start"
                 android:textSize="13sp" />
 
@@ -112,22 +118,31 @@
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:enabled="false"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_stop"
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- 快捷行：翻转 / 补光 / 变焦滑条 -->
+        <!-- 快捷行（不常用控制区）：翻转 / 补光 / 档位 / 变焦条
+             预览/推流期间 4s 无交互自动淡出，点击预览区重新唤起 -->
         <LinearLayout
+            android:id="@+id/quick_controls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:layout_marginTop="8dp">
 
+            <!-- minWidth=0 + 小水平内边距：保证小屏下三个按钮不挤占变焦条 -->
             <Button
                 android:id="@+id/btn_flip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_flip"
                 android:textSize="13sp" />
 
@@ -135,27 +150,57 @@
                 android:id="@+id/btn_torch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
                 android:layout_marginStart="8dp"
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
                 android:text="@string/btn_torch"
                 android:textSize="13sp" />
 
-            <TextView
-                android:id="@+id/zoom_label"
+            <!-- 档位入口：文字显示当前档位（如 1080p30），点击弹设置 Dialog -->
+            <Button
+                android:id="@+id/btn_tier"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:paddingHorizontal="14dp"
                 android:layout_marginStart="8dp"
-                android:text="1.0x"
-                android:textSize="12sp"
-                android:textColor="@color/text_dim" />
+                android:background="@drawable/bg_btn_translucent"
+                android:stateListAnimator="@null"
+                android:text="@string/btn_tier"
+                android:textSize="13sp" />
 
-            <SeekBar
-                android:id="@+id/seek_zoom"
+            <!-- 变焦条容器：半透明圆角底 -->
+            <LinearLayout
+                android:id="@+id/zoom_box"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
-                android:max="90"
-                android:progress="0" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_btn_translucent"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp">
+
+                <TextView
+                    android:id="@+id/zoom_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1.0x"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_light" />
+
+                <SeekBar
+                    android:id="@+id/seek_zoom"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:max="90"
+                    android:progress="0" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

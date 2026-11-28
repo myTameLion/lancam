@@ -8,6 +8,7 @@ package org.lancam.stream
  * @param pairCode   6 位数字配对码（契约 hello.code，/^[0-9]{6}$/）
  * @param deviceName 发布者名称（契约 hello.name，UTF-8 ≤64 字符；默认 Build.MODEL）
  * @param tier       初始推流档位（D-011）
+ * @param ratio      初始画面比例（D-017，16:9/4:3/1:1；需设备能力支持）
  * @param autoReconnect 断线是否自动重连（指数退避 1s→5s；契约 keepalive 说明）
  */
 data class LanCamConfig(
@@ -15,6 +16,7 @@ data class LanCamConfig(
     val pairCode: String,
     val deviceName: String,
     val tier: Tier = Tier.DEFAULT,
+    val ratio: AspectRatio = AspectRatio.R16_9,
     val autoReconnect: Boolean = true,
 ) {
     init {

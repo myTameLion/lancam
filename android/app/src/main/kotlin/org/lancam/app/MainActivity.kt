@@ -2,6 +2,7 @@ package org.lancam.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,12 +10,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import org.lancam.stream.AspectRatio
 import org.lancam.stream.EngineListenerAdapter
 import org.lancam.stream.EngineState
 import org.lancam.stream.LanCamConfig
@@ -26,8 +34,12 @@ import java.io.File
 
 /**
  * 演示主界面（纯 Kotlin、零 AndroidX）：
- * - 顶部状态行（EngineState + 档位 + encFps/码率）；
+ * - 顶部状态行（EngineState + 档位 + 画面比例 + encFps/码率），常显不自动隐藏；
  * - 中间预览容器；底部输入（IP:端口 + 配对码）+ 扫码 + 连接/开始/停止 + 快捷控制；
+ * - 快捷控制行（翻转/补光/档位/变焦）半透明底，预览/推流期间 4s 无交互自动淡出，点预览区唤回；
+ * - 档位与画面比例 Dialog（android.app.AlertDialog）：supportedTiers + availableRatios 单选，
+ *   「应用」一次性调 engine.setTier(tier, ratio)，结果由 onMediaState/onError toast 反馈；
+ * - sticky immersive 沉浸式全屏（API 30+ insetsController，低版本 systemUiVisibility）；
  * - deep link lancam://pair?h=&p=&c= 预填表单；
  * - last_connection.json（契约 data-file.md 格式）存 filesDir，启动预填。
  */
@@ -43,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var btnStop: Button
     private lateinit var btnFlip: Button
     private lateinit var btnTorch: Button
+    private lateinit var btnTier: Button
+    private lateinit var quickControls: LinearLayout
     private lateinit var seekZoom: SeekBar
     private lateinit var zoomLabel: TextView
 
@@ -97,10 +111,12 @@ class MainActivity : Activity() {
         handleDeepLink(intent)
     }
 
-    /** 旋转重建：重新 attach 预览（引擎在 Service companion 中未受影响） */
+    /** 旋转重建：重新 attach 预览（引擎在 Service companion 中未受影响）；控制区恢复显示并重置计时 */
     override fun onStart() {
         super.onStart()
         if (enginePrepared) attachPreview()
+        // 旋转/重建后隐藏状态与计时器重置：快捷控制区恢复可见，重新计时
+        showQuickControls()
     }
 
     override fun onStop() {
@@ -114,6 +130,7 @@ class MainActivity : Activity() {
             // 服务可能仍在跑（前台推流中）；由通知栏停止按钮或用户重置引擎
             StreamService.engine?.setListener(engineListenerPlaceholder)
         }
+        main.removeCallbacks(hideQuickControlsTask)
         super.onDestroy()
     }
 
@@ -132,6 +149,8 @@ class MainActivity : Activity() {
         btnStop = findViewById(R.id.btn_stop)
         btnFlip = findViewById(R.id.btn_flip)
         btnTorch = findViewById(R.id.btn_torch)
+        btnTier = findViewById(R.id.btn_tier)
+        quickControls = findViewById(R.id.quick_controls)
         seekZoom = findViewById(R.id.seek_zoom)
         zoomLabel = findViewById(R.id.zoom_label)
 
@@ -144,6 +163,7 @@ class MainActivity : Activity() {
         btnStop.setOnClickListener { onStopClicked() }
 
         btnFlip.setOnClickListener {
+            pokeQuickControls()
             safeEngine("翻转相机失败") { eng ->
                 eng.switchCamera { ok ->
                     if (!ok) Toast.makeText(this, "无可用对面相机", Toast.LENGTH_SHORT).show()
@@ -152,6 +172,7 @@ class MainActivity : Activity() {
         }
 
         btnTorch.setOnClickListener {
+            pokeQuickControls()
             safeEngine("补光失败") { eng ->
                 val ok = eng.setTorch(!torchOn)
                 torchOn = if (ok) !torchOn else torchOn
@@ -160,16 +181,29 @@ class MainActivity : Activity() {
             }
         }
 
+        // 档位入口：弹出档位与画面比例设置 Dialog
+        btnTier.setOnClickListener {
+            pokeQuickControls()
+            showMediaSettingsDialog()
+        }
+
+        // 点击预览区任意处：重新显示快捷控制区并重置计时（自动隐藏的唯一唤回入口）
+        previewContainer.setOnClickListener { showQuickControls() }
+
         // 变焦滑条 1.0~10.0（进度 0~90 → ratio = 1 + progress/10）
         seekZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
+                pokeQuickControls()
                 val ratio = 1.0f + progress / 10.0f
                 zoomLabel.text = String.format("%.1fx", ratio)
                 safeEngine("变焦失败") { eng -> eng.setZoom(ratio) }
             }
 
-            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                pokeQuickControls()
+            }
+
             override fun onStopTrackingTouch(bar: SeekBar) {}
         })
     }
@@ -223,6 +257,8 @@ class MainActivity : Activity() {
         attachPreview()
         saveLastConnection(host, code)
         btnStart.isEnabled = true
+        // 进入预览：恢复显示快捷控制区并开始 4s 计时
+        showQuickControls()
         Toast.makeText(this, "已连接信令（后台），预览中", Toast.LENGTH_SHORT).show()
     }
 
@@ -242,6 +278,8 @@ class MainActivity : Activity() {
         }
         btnStop.isEnabled = true
         btnStart.isEnabled = false
+        // 开始推流：重置快捷控制区计时（预览中已隐藏则不打扰）
+        scheduleQuickControlsHide()
     }
 
     private fun onStopClicked() {
@@ -280,7 +318,8 @@ class MainActivity : Activity() {
         if (state != null) lastState = state
         val s = lastState
         val tier = engine?.currentTier?.label ?: "-"
-        val parts = StringBuilder("[$s] 档位 $tier")
+        val ratio = engine?.currentRatio?.label ?: "-"
+        val parts = StringBuilder("[$s] 档位 $tier · $ratio")
         stats?.let {
             parts.append(" · encFps %.1f".format(it.encFps))
             parts.append(" · %.2f Mbps".format(it.bitrateBps / 1_000_000.0))
@@ -289,9 +328,153 @@ class MainActivity : Activity() {
             if (it.thermal != "none") parts.append(" · 温度:${it.thermal}")
         }
         statusText.text = parts.toString()
+        // 档位按钮同步当前档位 label（未连接时保持"档位"占位）
+        btnTier.text = engine?.currentTier?.label ?: getString(R.string.btn_tier)
     }
 
     private var lastState: EngineState = EngineState.IDLE
+
+    // ───────────────────────── 档位与画面比例 Dialog ─────────────────────────
+
+    /**
+     * 单选 Dialog（android.app.AlertDialog，零 AndroidX）：
+     * - 画面比例组：availableRatios（能力探测后可能不足三个，如实展示）；
+     * - 推流档位组：supportedTiers 全量，default 档标注"（默认）"；
+     * - 「应用」一次性调 engine.setTier(selectedTier, selectedRatio)；
+     *   不支持时 SDK 报 3001 onError → 已有 onError toast 反馈；成功 → onMediaState toast 反馈。
+     */
+    private fun showMediaSettingsDialog() {
+        val eng = engine
+        if (eng == null) {
+            Toast.makeText(this, R.string.toast_engine_not_ready, Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 能力列表兜底：探测未完成时 SDK 属性自带默认值（1080p30 / 16:9）
+        val tiers = eng.supportedTiers.ifEmpty { listOf(Tier.DEFAULT) }
+        val ratios = eng.availableRatios.ifEmpty { listOf(AspectRatio.R16_9) }
+
+        var selectedTier = eng.currentTier
+        var selectedRatio = eng.currentRatio
+
+        val view = layoutInflater.inflate(R.layout.dialog_tier, null)
+        val rgTier = view.findViewById<RadioGroup>(R.id.rg_tier)
+        val rgRatio = view.findViewById<RadioGroup>(R.id.rg_ratio)
+
+        // 档位单选项：如 "1080p30（默认） · 30fps · 4.0Mbps · 1920×1080"，当前档勾选
+        val tierById = HashMap<Int, Tier>()
+        tiers.forEach { t ->
+            val rb = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = buildString {
+                    append(t.label)
+                    if (t.isDefault) append(getString(R.string.tier_default_suffix))
+                    append(" · ").append(t.fps).append("fps")
+                    append(" · ").append("%.1f".format(t.bitrateBps / 1_000_000.0)).append("Mbps")
+                    append(" · ").append(t.width).append("×").append(t.height)
+                }
+                isChecked = t == selectedTier
+            }
+            tierById[rb.id] = t
+            rgTier.addView(rb)
+        }
+        rgTier.setOnCheckedChangeListener { _, checkedId -> tierById[checkedId]?.let { selectedTier = it } }
+
+        // 比例单选项：16:9 / 4:3 / 1:1，当前比例勾选
+        val ratioById = HashMap<Int, AspectRatio>()
+        ratios.forEach { r ->
+            val rb = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = r.label
+                isChecked = r == selectedRatio
+            }
+            ratioById[rb.id] = r
+            rgRatio.addView(rb)
+        }
+        rgRatio.setOnCheckedChangeListener { _, checkedId -> ratioById[checkedId]?.let { selectedRatio = it } }
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dialog_title_media)
+            .setView(view)
+            .setPositiveButton(R.string.dialog_apply) { _, _ ->
+                // 无变化不重复触发编码器重配置；有变化一次调用同时应用 档位+比例
+                if (selectedTier != eng.currentTier || selectedRatio != eng.currentRatio) {
+                    safeEngine(getString(R.string.toast_tier_fail)) { e ->
+                        e.setTier(selectedTier, selectedRatio)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    // ───────────────────────── 沉浸式全屏 ─────────────────────────
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 重新获得焦点（含 Dialog 关闭、从扫码页返回）时重新进入沉浸式
+        if (hasFocus) enterImmersive()
+    }
+
+    /** sticky immersive：全屏隐藏状态栏+导航栏，下滑临时呼出（transient） */
+    private fun enterImmersive() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    // ───────────────────────── 快捷控制区自动隐藏 ─────────────────────────
+
+    /** 4s 无交互后隐藏快捷控制区（预览/推流期间）；状态行常显不参与 */
+    private val hideQuickControlsTask = Runnable { hideQuickControls() }
+
+    /** 自动隐藏是否生效：预览已 attach 或正在推流 */
+    private fun autoHideActive(): Boolean =
+        attachedPreview != null || lastState == EngineState.STREAMING
+
+    /** 交互脉冲：确保快捷控制区可见并重置 4s 计时（按钮/滑条/预览点击共用） */
+    private fun pokeQuickControls() {
+        showQuickControls()
+    }
+
+    /** 显示快捷控制区（淡入）并重新计时 */
+    private fun showQuickControls() {
+        main.removeCallbacks(hideQuickControlsTask)
+        // 取消进行中的淡出动画（withEndAction 在 cancel 时不会执行，避免把重新显示的视图又置 GONE）
+        quickControls.animate().cancel()
+        if (quickControls.visibility != View.VISIBLE) {
+            quickControls.alpha = 0f
+            quickControls.visibility = View.VISIBLE
+        }
+        quickControls.animate().alpha(1f).setDuration(180L).start()
+        scheduleQuickControlsHide()
+    }
+
+    /** 预览/推流期间排定 4s 后淡出；未预览时不排定（保持常显） */
+    private fun scheduleQuickControlsHide() {
+        main.removeCallbacks(hideQuickControlsTask)
+        if (autoHideActive()) {
+            main.postDelayed(hideQuickControlsTask, AUTO_HIDE_DELAY_MS)
+        }
+    }
+
+    /** 淡出后置 GONE（返回点击穿透到预览区唤回） */
+    private fun hideQuickControls() {
+        quickControls.animate()
+            .alpha(0f)
+            .setDuration(300L)
+            .withEndAction { quickControls.visibility = View.GONE }
+            .start()
+    }
 
     // ───────────────────────── deep link 与持久化 ─────────────────────────
 
@@ -387,5 +570,8 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_SCAN = 100
         private const val REQ_PERMS = 101
+
+        /** 快捷控制区无交互自动隐藏延时（预览/推流期间） */
+        private const val AUTO_HIDE_DELAY_MS = 4000L
     }
 }

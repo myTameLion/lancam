@@ -1,5 +1,5 @@
 # LanCam 信令与接口契约
-# 契约版本 1.0.0（与 shared/VERSION 一致）
+# 契约版本 1.1.0（与 shared/VERSION 一致）
 # 本文件是跨模块唯一事实来源。任何改动必须先改这里 + 登记 shared/CHANGELOG.md（D-XXX）。
 # 取代 docs/产品原型.md §6 草案（差异：无应用层 ping/pong，见 D-015；配对码 claim 机制，见 D-016）。
 
@@ -69,23 +69,34 @@ messages:
 
   # ── 反向控制（仅作用于激活机位；web 端负责只对当前激活机位发送） ──
   - { name: control,     dir: "viewer→S→publisher", fields_in: { type: const, to: "pubId", action: "switch-camera|torch|zoom|set-tier", payload: "object" }, fields_out: { type: const, from: "viewerId", action: same, payload: same } }
-  #   payload: torch {on:bool} / zoom {ratio: number 1.0~10.0} / set-tier {tier: TierLabel} / switch-camera {}
+  #   payload: torch {on:bool} / zoom {ratio: number 1.0~10.0} / set-tier {tier: TierLabel, ratio?: RatioLabel} / switch-camera {}
+  #   set-tier 的 ratio 可选（1.1.0 新增，D-017）：缺省保持当前比例；值域 "16:9"|"4:3"|"1:1"；
+  #   发布者按 档位×比例 解析实际采集分辨率（高度保持档位高度，宽度=高×比例），不支持时 control-ack ok=false。
   - { name: control-ack, dir: "publisher→S→viewer", fields_in: { type: const, to: "viewerId", action: same, ok: bool, message: "string?" }, fields_out: { type: const, from: "pubId", action: same, ok: bool, message: "string?" } }
 
   # ── 统计与状态（发布者 1Hz 节流） ──
   - { name: stats,       dir: "publisher→S→viewer", fields_out: { type: const, from: "pubId", encFps: number, bitrateBps: number, encodeMs: number, batteryPct: "number|null", thermal: "none|light|moderate|severe" } }
-  - { name: media-state, dir: "publisher→S→viewer", fields_out: { type: const, from: "pubId", tier: "{width,height,fps,bitrateBps,label}", reason: "set|abr-degrade|abr-recover|camera-switch|reconnect" } }
+  - { name: media-state, dir: "publisher→S→viewer", fields_out: { type: const, from: "pubId", tier: "{width,height,fps,bitrateBps,label,ratio}", reason: "set|abr-degrade|abr-recover|camera-switch|reconnect" } }
+  #   1.1.0：tier.ratio 为采集比例标签；width/height 为实际采集分辨率（随比例变化，如 1080p30+4:3 → 1440x1080）
 
   # ── 结束 ──
   - { name: bye, dir: "C→S", fields: { type: const } }   # 服务端广播对应 left 事件并关闭连接
 
 tiers:                                   # D-011；label 全局唯一口径（glossary.md 同步）
+  # tiers 均为 16:9 基准分辨率；画面比例由 set-tier 的 ratio 参数选择（D-017）：
+  # 高度保持档位高度，宽度=高×比例（如 1080p30 + "4:3" → 1440x1080，+"1:1" → 1080x1080），
+  # 实际采集分辨率以 media-state.tier.width/height 为准。
   - { label: "1080p30",  width: 1920, height: 1080, fps: 30, bitrateBps: 4000000,  default: true }
   - { label: "1080p60",  width: 1920, height: 1080, fps: 60, bitrateBps: 8000000 }
   - { label: "1440p30",  width: 2560, height: 1440, fps: 30, bitrateBps: 10000000 }
   - { label: "2160p30",  width: 3840, height: 2160, fps: 30, bitrateBps: 20000000, note: "4K，需能力探测通过" }
   - { label: "2160p60",  width: 3840, height: 2160, fps: 60, bitrateBps: 35000000, note: "实验档" }
   - { label: "auto",     note: "set-tier 专用：回到默认 1080p30，且允许 SDK 自适应" }
+
+ratios:                                  # D-017：常用画面比例；发布者按相机能力裁剪后可用
+  - { label: "16:9", note: "默认，主流视频比例" }
+  - { label: "4:3",  note: "传统比例" }
+  - { label: "1:1",  note: "方形；相机无方形输出尺寸时该比例不可用（能力探测）" }
 
 validation:
   - "code 必须为 /^[0-9]{6}$/"

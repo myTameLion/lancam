@@ -60,6 +60,11 @@ class LanCamCapturer(
     private var targetHeight = 1080
     private var targetFps = 30
 
+    /** 目标画面比例（D-017）：输出尺寸优先选该比例（容差内），避免选出"奇怪比例" */
+    @Volatile
+    var targetRatio: org.lancam.stream.AspectRatio = org.lancam.stream.AspectRatio.R16_9
+        private set
+
     private var cameraId: String? = null
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
@@ -118,8 +123,9 @@ class LanCamCapturer(
             targetHeight = height
             targetFps = framerate
             cameraHandler.post {
-                closeSessionAndDevice()
-                openCameraAndSession(facingBack)
+                surfaceHelper?.stopListening()
+                closeSessionAndDevice(silent = true)
+                cameraHandler.postDelayed({ openCameraAndSession(facingBack) }, CAMERA_REOPEN_DELAY_MS)
             }
         }
     }
@@ -177,16 +183,23 @@ class LanCamCapturer(
         return enumCamerasInternal().firstOrNull { it.id == id }
     }
 
-    /** 选择最接近目标档位的输出尺寸：面积差主导，长宽比差加权（优先 16:9 之类的通用比例） */
-    private fun chooseOutputSize(sizes: List<CameraSize>, targetW: Int, targetH: Int): CameraSize {
+    /** 选择输出尺寸：先按目标比例严格过滤（容差内），取面积最接近者；无比例匹配时按"面积差主导+比例差重罚"兜底，杜绝选出比例明显不符的尺寸 */
+    private fun chooseOutputSize(sizes: List<CameraSize>, targetW: Int, targetH: Int, ratio: org.lancam.stream.AspectRatio): CameraSize {
         if (sizes.isEmpty()) return CameraSize(targetW, targetH)
         val targetArea = targetW * targetH
-        val targetRatio = targetW.toDouble() / targetH
+        val targetRatioValue = targetW.toDouble() / targetH
+        val ratioTolerance = org.lancam.stream.tier.TierSelector.RATIO_TOLERANCE
+
+        // 1) 比例严格匹配（如 16:9 → 1920×1080/3840×2160；4:3 → 1440×1080；1:1 → 1080×1080）
+        sizes.filter {
+            kotlin.math.abs(it.width.toDouble() / it.height - ratio.sw.toDouble() / ratio.sh) <= ratioTolerance
+        }.minByOrNull { kotlin.math.abs(it.area - targetArea) }?.let { return it }
+
+        // 2) 无该比例输出：退回旧策略，但比例差权重提高（0.5），显著偏离目标比例的尺寸基本不会被选中
         return sizes.minByOrNull { s ->
             val areaDiff = kotlin.math.abs(s.area - targetArea)
-            val ratioDiff = kotlin.math.abs(s.width.toDouble() / s.height - targetRatio)
-            // 比例偏差以目标面积 10% 权重参与排序
-            areaDiff + (ratioDiff * targetArea * 0.1).toInt()
+            val ratioDiff = kotlin.math.abs(s.width.toDouble() / s.height - targetRatioValue)
+            areaDiff + (ratioDiff * targetArea * 0.5).toInt()
         } ?: sizes.first()
     }
 
@@ -231,8 +244,12 @@ class LanCamCapturer(
     // ───────────────────────── 控制：翻转/补光/变焦 ─────────────────────────
 
     /**
-     * 切换前后相机：关闭当前会话后重开对面相机。
+     * 切换前后相机：关闭当前会话后延迟重开对面相机。
      * observer/helper/listener 状态保持；[onSwitched] 主线程回调（false=无对面相机）。
+     *
+     * 竞态修复：CameraDevice.close() 是异步的，立即重开在多数机型触发
+     * CameraAccessException(MAX_CAMERAS_IN_USE)——表现为"点翻转报错"。
+     * 处理：停帧回调 + 静默关会话 + 延迟重开；残余占用由 openCameraAndSession 内重试兜底。
      */
     fun switchCamera(onSwitched: (Boolean) -> Unit) {
         cameraHandler.post {
@@ -245,10 +262,22 @@ class LanCamCapturer(
                 main.post { onSwitched(false) }
                 return@post
             }
-            closeSessionAndDevice()
+            surfaceHelper?.stopListening()
+            closeSessionAndDevice(silent = true)
             facingBack = targetFacingBack
-            openCameraAndSession(facingBack)
+            cameraHandler.postDelayed({ openCameraAndSession(facingBack) }, CAMERA_REOPEN_DELAY_MS)
             main.post { onSwitched(true) }
+        }
+    }
+
+    /** 切换画面比例（D-017）：输出尺寸选择随之变化，重开会话（延迟，规避关闭竞态） */
+    fun setTargetRatio(ratio: org.lancam.stream.AspectRatio) {
+        if (ratio == targetRatio) return
+        targetRatio = ratio
+        cameraHandler.post {
+            surfaceHelper?.stopListening()
+            closeSessionAndDevice(silent = true)
+            cameraHandler.postDelayed({ openCameraAndSession(facingBack) }, CAMERA_REOPEN_DELAY_MS)
         }
     }
 
@@ -280,7 +309,7 @@ class LanCamCapturer(
     // ───────────────────────── 内部：会话生命周期 ─────────────────────────
 
     @SuppressLint("MissingPermission") // 权限由宿主 App 保障，缺失走 SecurityException → 3002
-    private fun openCameraAndSession(backFacing: Boolean) {
+    private fun openCameraAndSession(backFacing: Boolean, retryCount: Int = 0) {
         if (disposed) return
         try {
             val candidates = enumCamerasInternal()
@@ -305,7 +334,7 @@ class LanCamCapturer(
             fpsRanges = (chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                 ?: emptyArray()).toList()
 
-            val chosen = chooseOutputSize(info.sizes, targetWidth, targetHeight)
+            val chosen = chooseOutputSize(info.sizes, targetWidth, targetHeight, targetRatio)
             cameraId = info.id
 
             val helper = surfaceHelper ?: run { reportError("SurfaceTextureHelper 未初始化"); return }
@@ -344,6 +373,13 @@ class LanCamCapturer(
             )
         } catch (e: SecurityException) {
             reportError("相机权限缺失：${e.message}")
+        } catch (e: android.hardware.camera2.CameraAccessException) {
+            // 相机被占用/禁用：占用态重试一次（关闭到释放存在驱动级延迟），仍失败才报错
+            if (e.reason == android.hardware.camera2.CameraAccessException.MAX_CAMERAS_IN_USE && retryCount < 2) {
+                cameraHandler.postDelayed({ openCameraAndSession(backFacing, retryCount + 1) }, CAMERA_REOPEN_DELAY_MS)
+            } else {
+                reportError("相机不可用（CameraAccessException reason=${e.reason}）")
+            }
         } catch (e: Exception) {
             reportError("相机打开异常：${e.message}")
         }
@@ -475,7 +511,7 @@ class LanCamCapturer(
 
     // ───────────────────────── 释放与错误 ─────────────────────────
 
-    private fun closeSessionAndDevice(device: CameraDevice? = null) {
+    private fun closeSessionAndDevice(device: CameraDevice? = null, silent: Boolean = false) {
         try {
             captureSession?.close()
         } catch (_: Exception) {
@@ -488,7 +524,8 @@ class LanCamCapturer(
         }
         if (cameraDevice === dev) cameraDevice = null
         repeatingRequest = null
-        observer?.onCapturerStopped()
+        // silent=true：翻转/比例/档位切换等"马上重开"的场景；仅在真正停止时通知 observer
+        if (!silent) observer?.onCapturerStopped()
     }
 
     private fun reportError(detail: String) {
@@ -496,5 +533,10 @@ class LanCamCapturer(
         main.post {
             if (!disposed) onCameraError(err)
         }
+    }
+
+    companion object {
+        /** 关闭→重开的延迟：规避 CameraDevice.close() 异步释放竞态（翻转/比例/档位切换共用） */
+        private const val CAMERA_REOPEN_DELAY_MS = 250L
     }
 }

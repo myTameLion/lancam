@@ -1,5 +1,6 @@
 package org.lancam.stream.tier
 
+import org.lancam.stream.AspectRatio
 import org.lancam.stream.Tier
 import org.lancam.stream.camera.CameraSize
 
@@ -85,4 +86,28 @@ object TierSelector {
 
     /** set-tier 的 auto label（契约 tiers 表：回到默认 1080p30 且允许自适应） */
     const val AUTO_LABEL = "auto"
+
+    // ───────────────────────── 画面比例（D-017，契约 1.1.0） ─────────────────────────
+
+    /** 比例判定容差：相机输出尺寸的宽高比与目标比例差 ≤0.03 视为支持 */
+    const val RATIO_TOLERANCE = 0.03
+
+    /**
+     * 可用比例：相机输出尺寸中存在该比例（容差内）的才可用。
+     * 16:9 与 4:3 绝大多数机型都有；1:1 仅部分机型提供方形输出尺寸。
+     */
+    fun availableRatios(cameraSizes: List<CameraSize>): List<AspectRatio> {
+        return AspectRatio.entries.filter { ratio ->
+            val target = ratio.sw.toDouble() / ratio.sh
+            cameraSizes.any {
+                kotlin.math.abs(it.width.toDouble() / it.height - target) <= RATIO_TOLERANCE
+            }
+        }.ifEmpty { listOf(AspectRatio.R16_9) }
+    }
+
+    /**
+     * 档位 × 比例 → 实际采集分辨率（高度保持档位高度，宽度=高×比例，取偶）。
+     * 例如 1080p30 + 4:3 → 1440x1080；+ 1:1 → 1080x1080。
+     */
+    fun resolveRatioTarget(tier: Tier, ratio: AspectRatio): Pair<Int, Int> = ratio.resolve(tier.height)
 }

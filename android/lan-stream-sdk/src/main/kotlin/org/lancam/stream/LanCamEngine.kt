@@ -68,8 +68,20 @@ class LanCamEngine(private val appContext: Context) {
     var supportedTiers: List<Tier> = listOf(Tier.DEFAULT)
         private set
 
+    /** 探测通过的可用画面比例（D-017：相机输出尺寸裁剪） */
+    var availableRatios: List<AspectRatio> = listOf(AspectRatio.R16_9)
+        private set
+
     /** 当前生效档位 */
     var currentTier: Tier = Tier.DEFAULT
+        private set
+
+    /** 当前生效画面比例（D-017） */
+    var currentRatio: AspectRatio = AspectRatio.R16_9
+        private set
+
+    /** 实际采集分辨率（档位×比例解析结果；media-state 口径） */
+    var captureSize: Pair<Int, Int> = 1920 to 1080
         private set
 
     // publisherId：UUID 持久化到 SharedPreferences，重连复用（契约 id 规则）
@@ -139,8 +151,17 @@ class LanCamEngine(private val appContext: Context) {
             currentTier = selection.defaultTier
         }
 
-        // 开启相机捕获（预览）
-        capturer.startCapture(currentTier.width, currentTier.height, currentTier.fps)
+        // 比例探测（D-017）：配置比例不可用时报 3001 并回落 16:9
+        availableRatios = TierSelector.availableRatios(cameraSizes)
+        currentRatio = config.ratio
+        if (!availableRatios.contains(currentRatio)) {
+            notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "画面比例 ${currentRatio.label} 不被设备支持，回落 16:9"))
+            currentRatio = AspectRatio.R16_9
+        }
+        captureSize = TierSelector.resolveRatioTarget(currentTier, currentRatio)
+
+        // 开启相机捕获（预览；尺寸=档位×比例解析结果）
+        capturer.startCapture(captureSize.first, captureSize.second, currentTier.fps)
         videoTrack = factory.createVideoTrack("lancam_video_0", source)
 
         // 信令
@@ -212,7 +233,7 @@ class LanCamEngine(private val appContext: Context) {
     /** 前后相机切换（[onDone] 主线程回调，false=无对面相机） */
     fun switchCamera(onDone: (Boolean) -> Unit = {}) {
         capturer?.switchCamera { ok ->
-            if (ok) listener?.onMediaState(currentTier, "camera-switch")
+            if (ok) sendMediaStateCurrent("camera-switch")
             onDone(ok)
         }
     }
@@ -228,19 +249,42 @@ class LanCamEngine(private val appContext: Context) {
      * 应用链：capturer.changeCaptureFormat + videoSource.adaptOutputFormat + 全部 sender 参数重设。
      */
     fun setTier(tier: Tier) {
+        setTier(tier, currentRatio)
+    }
+
+    /**
+     * 切换档位与画面比例（D-017）：档位须在 supportedTiers、比例须在 availableRatios，
+     * 否则报 3001 且不应用。采集分辨率 = 档位高度 × 比例（TierSelector.resolveRatioTarget）。
+     */
+    fun setTier(tier: Tier, ratio: AspectRatio) {
         if (state == EngineState.CLOSED || state == EngineState.IDLE) return
         if (!supportedTiers.contains(tier)) {
             notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "档位 ${tier.label} 不被设备支持"))
             return
         }
+        if (!availableRatios.contains(ratio)) {
+            notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "画面比例 ${ratio.label} 不被设备支持"))
+            return
+        }
         currentTier = tier
-        capturer?.changeCaptureFormat(tier.width, tier.height, tier.fps)
+        currentRatio = ratio
+        captureSize = TierSelector.resolveRatioTarget(tier, ratio)
+        capturer?.changeCaptureFormat(captureSize.first, captureSize.second, tier.fps)
         videoSource?.let { source ->
-            source.adaptOutputFormat(tier.width, tier.height, tier.fps)
+            source.adaptOutputFormat(captureSize.first, captureSize.second, tier.fps)
         }
         peerManager?.applyTierToAll(tier)
         listener?.onMediaState(tier, "set")
-        signaling?.sendMediaState(tier, "set")
+        sendMediaStateCurrent("set")
+    }
+
+    /** 以当前 档位×比例 广播 media-state（契约 1.1.0：实际采集分辨率口径） */
+    private fun sendMediaStateCurrent(reason: String) {
+        val (w, h) = captureSize
+        signaling?.sendMediaState(
+            w, h, currentTier.fps, currentTier.bitrateBps,
+            currentTier.label, currentRatio.label, reason,
+        )
     }
 
     /** 全量释放：相机/PC/信令/工厂/渲染器，进入 CLOSED（不可复用） */
@@ -298,7 +342,7 @@ class LanCamEngine(private val appContext: Context) {
             // 重连后对新 viewer 重新 offer：观众凭 joined 事件自动重新 watch（契约）
             peerManager?.onSignalingReconnected()
             // 档位广播：重连用 reconnect，首次用 set
-            signaling?.sendMediaState(currentTier, if (wasReconnect) "reconnect" else "set")
+            sendMediaStateCurrent(if (wasReconnect) "reconnect" else "set")
             // 恢复状态机
             val viewerCount = peerManager?.viewerCount() ?: 0
             when {
@@ -370,14 +414,24 @@ class LanCamEngine(private val appContext: Context) {
             }
             "set-tier" -> {
                 val label = command.payload.optString("tier")
+                // D-017：ratio 可选，缺省保持当前比例
+                val ratioLabel = command.payload.optString("ratio", "").ifEmpty { null }
+                val requestedRatio = if (ratioLabel == null) currentRatio else AspectRatio.fromLabel(ratioLabel)
                 val resolved = TierSelector.resolveSetTier(label, supportedTiers)
-                if (resolved == null) {
-                    // 3001：档位不支持，回落默认档并 ack 失败（error-codes.md 3001 处置）
-                    notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "请求档位 $label 不被设备支持"))
-                    signaling.sendControlAck(command.fromViewerId, command.action, false, "档位不支持，已保持 ${currentTier.label}")
-                } else {
-                    setTier(resolved)
-                    signaling.sendControlAck(command.fromViewerId, command.action, true)
+                when {
+                    resolved == null -> {
+                        // 3001：档位不支持，回落默认档并 ack 失败（error-codes.md 3001 处置）
+                        notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "请求档位 $label 不被设备支持"))
+                        signaling.sendControlAck(command.fromViewerId, command.action, false, "档位不支持，已保持 ${currentTier.label}")
+                    }
+                    requestedRatio == null || !availableRatios.contains(requestedRatio) -> {
+                        notifyError(LanCamError(LanCamError.CODE_TIER_UNSUPPORTED, "请求比例 ${ratioLabel ?: "?"} 不被设备支持"))
+                        signaling.sendControlAck(command.fromViewerId, command.action, false, "比例不支持，已保持 ${currentRatio.label}")
+                    }
+                    else -> {
+                        setTier(resolved, requestedRatio)
+                        signaling.sendControlAck(command.fromViewerId, command.action, true)
+                    }
                 }
             }
             else -> {

@@ -93,15 +93,19 @@ object SignalMessages {
         put("thermal", s.thermal)
     }.toString()
 
-    /** media-state：{type:"media-state", tier:{width,height,fps,bitrateBps,label}, reason} */
-    fun mediaState(tier: Tier, reason: String): String = JSONObject().apply {
+    /**
+     * media-state：{type:"media-state", tier:{width,height,fps,bitrateBps,label,ratio}, reason}（契约 1.1.0，D-017）
+     * width/height 为实际采集分辨率（档位×比例，如 1080p30+4:3 → 1440x1080）；ratio 为比例标签。
+     */
+    fun mediaState(width: Int, height: Int, fps: Int, bitrateBps: Int, label: String, ratioLabel: String, reason: String): String = JSONObject().apply {
         put("type", "media-state")
         put("tier", JSONObject().apply {
-            put("width", tier.width)
-            put("height", tier.height)
-            put("fps", tier.fps)
-            put("bitrateBps", tier.bitrateBps)
-            put("label", tier.label)
+            put("width", width)
+            put("height", height)
+            put("fps", fps)
+            put("bitrateBps", bitrateBps)
+            put("label", label)
+            put("ratio", ratioLabel)
         })
         put("reason", reason)
     }.toString()

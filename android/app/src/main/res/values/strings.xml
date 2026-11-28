@@ -9,6 +9,17 @@
     <string name="btn_stop">停止</string>
     <string name="btn_flip">翻转</string>
     <string name="btn_torch">补光</string>
+    <!-- 档位按钮：连接后由 refreshStatus 动态改为当前档位 label（如 1080p30） -->
+    <string name="btn_tier">档位</string>
+    <!-- 档位与画面比例设置弹窗 -->
+    <string name="dialog_title_media">档位与画面比例</string>
+    <string name="dialog_section_tier">推流档位</string>
+    <string name="dialog_section_ratio">画面比例</string>
+    <string name="dialog_apply">应用</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="tier_default_suffix">（默认）</string>
+    <string name="toast_tier_fail">切换失败</string>
+    <string name="toast_engine_not_ready">请先连接并预览</string>
     <string name="status_idle">未连接</string>
     <string name="scanner_hint">对准二维码（LanCam 观众页）</string>
     <string name="camera_permission_needed">需要相机权限才能推流</string>

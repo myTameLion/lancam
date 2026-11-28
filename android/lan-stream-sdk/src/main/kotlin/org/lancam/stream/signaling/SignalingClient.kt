@@ -134,8 +134,9 @@ class SignalingClient(
         send(SignalMessages.stats(s))
     }
 
-    fun sendMediaState(tier: org.lancam.stream.Tier, reason: String) {
-        send(SignalMessages.mediaState(tier, reason))
+    /** media-state（契约 1.1.0，D-017）：width/height 为实际采集分辨率，ratioLabel 为比例标签 */
+    fun sendMediaState(width: Int, height: Int, fps: Int, bitrateBps: Int, label: String, ratioLabel: String, reason: String) {
+        send(SignalMessages.mediaState(width, height, fps, bitrateBps, label, ratioLabel, reason))
     }
 
     /**

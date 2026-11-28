@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 控制条按钮/变焦条容器半透明底：圆角 + #66000000，外层 ripple 提供按压反馈（framework API，零 AndroidX） -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/btn_translucent_bg" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</ripple>

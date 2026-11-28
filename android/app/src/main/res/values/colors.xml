@@ -10,4 +10,6 @@
     <color name="accent_blue">#4493F8</color>
     <color name="input_bg">#0D1117</color>
     <color name="status_bar">#0A0E12</color>
+    <!-- 控制条按钮/变焦条半透明底（悬浮于预览画面之上） -->
+    <color name="btn_translucent_bg">#66000000</color>
 </resources>
