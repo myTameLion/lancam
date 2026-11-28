@@ -1,6 +1,7 @@
 @echo off
 rem LanCam viewer quick start. Requires only Node.js >= 20.
 rem Chinese guide: see README.md. Default port 8080, change via PORT env var.
+rem After the server starts, the default browser opens the server URL automatically.
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -19,8 +20,14 @@ if not exist "release\server\index.cjs" (
   exit /b 1
 )
 
-echo [LanCam] Starting server... Open http://localhost:8080 in your browser.
+if "%PORT%"=="" set "PORT=8080"
+
+echo [LanCam] Starting server on port %PORT%...
+echo [LanCam] Browser will open http://localhost:%PORT% in 2 seconds.
 echo [LanCam] Press Ctrl+C to stop. Change port via PORT env var, e.g. set PORT=9000
+rem Detached helper: wait for server startup, then open the default browser
+rem (ping as a ~2s delay: timeout.exe fails on redirected stdin and can be shadowed in Git Bash PATH)
+start "" /min cmd /c "ping -n 3 127.0.0.1 >nul && start http://localhost:%PORT%"
 node release\server\index.cjs
 echo.
 echo [LanCam] Server exited.

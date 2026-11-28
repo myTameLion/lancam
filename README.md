@@ -16,7 +16,7 @@ Android（libwebrtc + Camera2/MediaCodec 硬编）── WebRTC P2P（LAN UDP �
 
 双击仓库根目录的 `start-web.cmd`（Windows）或运行 `pwsh ./start-web.ps1`：
 
-1. 自动启动信令+网页服务（默认 `http://<本机IP>:8080`）；
+1. 自动启动信令+网页服务（默认 `http://<本机IP>:8080`），约 2 秒后自动用默认浏览器打开该地址（可用 `PORT` 环境变量改端口）；
 2. 浏览器打开该地址 → 显示配对二维码与配对码；
 3. 手机安装根目录的 `LanCam-v*.apk` → 扫二维码（或手动输入 IP+配对码）→ 点"开始推流"；
 4. PC 上出现画面，机位列表可切换多台手机。
