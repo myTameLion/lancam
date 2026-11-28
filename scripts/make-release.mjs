@@ -8,7 +8,12 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const release = join(root, "release");
-const sharedVersion = String(execSync("git describe --tags --always --dirty", { cwd: root, encoding: "utf8" }) || "").trim() || "1.0.0";
+let sharedVersion = "v1.0.0";
+try {
+  sharedVersion = String(execSync("git describe --tags --always --dirty", { cwd: root, encoding: "utf8" })).trim() || sharedVersion;
+} catch {
+  // shallow clone（CI）拿不到 tags 时用回退版本号
+}
 
 console.log("[release] bundle server...");
 execSync("npm run bundle --workspace server", { cwd: root, stdio: "inherit" });
