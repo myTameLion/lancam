@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LanCam 推流</string>
+    <string name="hint_server">服务地址 IP:端口（如 192.168.1.20:8080）</string>
+    <string name="hint_code">6 位配对码</string>
+    <string name="btn_scan">扫码</string>
+    <string name="btn_connect">连接并预览</string>
+    <string name="btn_start">开始推流</string>
+    <string name="btn_stop">停止</string>
+    <string name="btn_flip">翻转</string>
+    <string name="btn_torch">补光</string>
+    <string name="status_idle">未连接</string>
+    <string name="scanner_hint">对准二维码（LanCam 观众页）</string>
+    <string name="camera_permission_needed">需要相机权限才能推流</string>
+    <string name="notif_channel_stream">推流状态</string>
+    <string name="notif_streaming">推流中</string>
+    <string name="notif_stop">停止推流</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色配色（手调） -->
+    <color name="bg_dark">#101418</color>
+    <color name="panel_dark">#1A2027</color>
+    <color name="text_light">#E6EDF3</color>
+    <color name="text_dim">#8B98A5</color>
+    <color name="accent_green">#3FB950</color>
+    <color name="accent_red">#F85149</color>
+    <color name="accent_blue">#4493F8</color>
+    <color name="input_bg">#0D1117</color>
+    <color name="status_bar">#0A0E12</color>
+</resources>

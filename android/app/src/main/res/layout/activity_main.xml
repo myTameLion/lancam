@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主界面：状态行 + 预览容器 + 底部控件（竖屏） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg_dark">
+
+    <!-- 顶部状态行：EngineState + 档位 + encFps/码率 -->
+    <TextView
+        android:id="@+id/status_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/status_bar"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        android:text="@string/status_idle"
+        android:textSize="13sp"
+        android:textColor="@color/text_dim"
+        android:singleLine="true"
+        android:ellipsize="end" />
+
+    <!-- 中间预览容器（SurfaceViewRenderer 由引擎注入） -->
+    <FrameLayout
+        android:id="@+id/preview_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- 底部控件面板 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/panel_dark"
+        android:padding="10dp">
+
+        <!-- 输入行：地址 + 配对码 + 扫码 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <EditText
+                android:id="@+id/edit_server"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/hint_server"
+                android:inputType="textUri"
+                android:textSize="13sp"
+                android:textColor="@color/text_light"
+                android:textColorHint="@color/text_dim"
+                android:backgroundTint="@color/input_bg"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="10dp" />
+
+            <EditText
+                android:id="@+id/edit_code"
+                android:layout_width="110dp"
+                android:layout_height="wrap_content"
+                android:hint="@string/hint_code"
+                android:inputType="number"
+                android:maxLength="6"
+                android:textSize="13sp"
+                android:textColor="@color/text_light"
+                android:textColorHint="@color/text_dim"
+                android:backgroundTint="@color/input_bg"
+                android:layout_marginStart="8dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="10dp" />
+
+            <Button
+                android:id="@+id/btn_scan"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_scan"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- 动作行：连接预览 / 开始推流 / 停止 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btn_connect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/btn_connect"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_start"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:enabled="false"
+                android:text="@string/btn_start"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_stop"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:enabled="false"
+                android:text="@string/btn_stop"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- 快捷行：翻转 / 补光 / 变焦滑条 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btn_flip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/btn_flip"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_torch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_torch"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/zoom_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="1.0x"
+                android:textSize="12sp"
+                android:textColor="@color/text_dim" />
+
+            <SeekBar
+                android:id="@+id/seek_zoom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:max="90"
+                android:progress="0" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>
