@@ -1,0 +1,20 @@
+{
+  "name": "lancam",
+  "private": true,
+  "version": "1.0.0",
+  "description": "LAN wireless camera: Android publisher (libwebrtc) -> browser viewer via WebRTC P2P",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "dev:server": "npm run dev --workspace server",
+    "dev:web": "npm run dev --workspace web",
+    "release": "node scripts/make-release.mjs"
+  }
+}

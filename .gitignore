@@ -1,0 +1,32 @@
+# ── 依赖与构建产物（模块内） ──
+node_modules/
+dist/
+dist-server/
+dist-web/
+coverage/
+*.tsbuildinfo
+
+# ── Android ──
+.gradle/
+build/
+android/local.properties
+android/.idea/
+*.iml
+android/app/build/
+android/lan-stream-sdk/build/
+captures/
+.cxx/
+
+# ── 运行数据 ──
+*.log
+data/
+
+# ── 本地私有文件（永不入库，硬性红线） ──
+AGENTS.md
+更新时间线.md
+
+# ── 系统 ──
+.DS_Store
+Thumbs.db
+
+# 说明：根目录 LanCam-v*.apk 与 release/ 是 1.0 交付物（D-013），故意入库，勿加忽略。

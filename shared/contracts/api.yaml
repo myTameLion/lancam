@@ -1,0 +1,94 @@
+# LanCam 信令与接口契约
+# 契约版本 1.0.0（与 shared/VERSION 一致）
+# 本文件是跨模块唯一事实来源。任何改动必须先改这里 + 登记 shared/CHANGELOG.md（D-XXX）。
+# 取代 docs/产品原型.md §6 草案（差异：无应用层 ping/pong，见 D-015；配对码 claim 机制，见 D-016）。
+
+meta:
+  contractVersion: "1.0.0"
+  protocolVersion: 1          # hello 携带，不一致 → error 1003 并关闭
+  roomId: "default"           # v1.0 每进程一个房间
+
+# ───────────────────────── HTTP（同进程托管） ─────────────────────────
+http:
+  static:
+    - "GET / 及所有非 /api、非 /ws 的 GET"     # web SPA（index.html + 静态资源），未知路径回退 index.html
+  endpoints:
+    - method: GET
+      path: /api/health
+      resp: { ok: true, uptimeSec: 12.3, pubCount: 0, viewerCount: 1, version: "1.0.0" }
+    - method: GET
+      path: /api/info
+      resp: |
+        {
+          "roomId": "default",
+          "protocolVersion": 1,
+          "startedAt": "2026-11-28T00:00:00.000Z",
+          "publishers": [ { "id": "uuid", "name": "Mi 14", "connectedAt": "ISO8601" } ],
+          "lanHints": { "ipv4": ["192.168.1.20"], "httpPort": 8080 }
+        }
+      note: 不包含配对码（D-016）。lanHints.ipv4 为本机非内部 IPv4 列表，用于观众页生成二维码内容。
+    - method: POST
+      path: /api/room
+      body: { action: "claim", code: "123456" }   # code 为 6 位数字字符串
+      resp: { ok: true, code: "123456" }
+      note: 覆盖式 claim（页面加载即调用，刷新产生新码）；任意 LAN 客户端可 claim——威胁模型见 README。
+
+# ───────────────────────── WebSocket 信令 ─────────────────────────
+ws:
+  url: "ws://<host>:<port>/ws"
+  framing: "JSON 文本帧；每条消息必有 type 字段；收到未知 type 静默忽略（前向兼容）"
+  auth: "连接后 5s 内必须发 hello，否则以 4400 关闭；code 不匹配 → error 1001 并以 4401 关闭"
+  keepalive: "服务端每 30s 发 WS ping；60s 无任何响应帧 → 断开（D-015）。客户端凭 close 事件触发各自重连逻辑"
+  limits: { publishers: 8, viewers: 4 }        # 超限 → error 1004 并以 4404 关闭
+  closeCodes: { 4400: "hello 超时", 4401: "配对码错误", 4403: "协议版本不匹配", 4404: "房间容量已满" }
+
+# 客户端角色：publisher（Android 推流端）/ viewer（Web 观众端）
+# id 规则：客户端自生成 UUIDv4；publisher 的 id 持久化到本地，重连复用同一 id（观众端 UI 稳定）
+# name 规则：UTF-8，≤64 字符；publisher 默认取 Build.MODEL，viewer 默认 "Web 观众"
+
+messages:
+  # ── 握手 ──
+  - { name: hello,             dir: "C→S",  fields: { type: const, role: "publisher|viewer", code: "6位数字", id: "uuid", name: "string≤64", protoVersion: 1 } }
+  - { name: welcome,           dir: "S→C",  fields: { type: const, roomId: "default", protoVersion: 1, publishers: "[{id,name,connectedAt}]", viewerCount: int } }
+  - { name: error,             dir: "S→C",  fields: { type: const, code: int, message: "string" } }   # 码表见 error-codes.md
+
+  # ── 在场广播 ──
+  - { name: publisher-joined,  dir: "S→all except self", fields: { type: const, id: "uuid", name: "string", connectedAt: "ISO8601" } }
+  - { name: publisher-left,    dir: "S→all except self", fields: { type: const, id: "uuid", reason: "disconnect|bye" } }
+  - { name: viewer-joined,     dir: "S→publishers",      fields: { type: const, id: "uuid" } }
+  - { name: viewer-left,       dir: "S→publishers",      fields: { type: const, id: "uuid" } }
+
+  # ── 媒体协商（offer 方恒为发布者，D-004） ──
+  # 观众对某发布者发 watch → 服务端转发 → 发布者 createOffer。
+  # 观众重复 watch 同一发布者 = 请求重协商（恢复画面用）：发布者重新 offer，观众收到已知 publisher 的 offer 时必须关闭旧 PC、新建 PC 应答。
+  # 发布者信令断线重连（同 id 再 hello）后，观众凭 publisher-left/publisher-joined 事件自动重新 watch。
+  - { name: watch,  dir: "viewer→S→publisher", fields_in: { type: const, publisherId: "uuid" }, fields_out: { type: const, viewerId: "uuid" } }
+  - { name: offer,  dir: "publisher→S→viewer", fields_in: { type: const, to: "viewerId", sdp: "string" }, fields_out: { type: const, from: "pubId", sdp: "string" } }
+  - { name: answer, dir: "viewer→S→publisher", fields_in: { type: const, to: "pubId", sdp: "string" },   fields_out: { type: const, from: "viewerId", sdp: "string" } }
+  - { name: ice,    dir: "双向", fields_in: { type: const, to: "uuid", candidate: "{candidate,sdpMid,sdpMLineIndex}" }, fields_out: { type: const, from: "uuid", candidate: "{candidate,sdpMid,sdpMLineIndex}" } }
+
+  # ── 反向控制（仅作用于激活机位；web 端负责只对当前激活机位发送） ──
+  - { name: control,     dir: "viewer→S→publisher", fields_in: { type: const, to: "pubId", action: "switch-camera|torch|zoom|set-tier", payload: "object" }, fields_out: { type: const, from: "viewerId", action: same, payload: same } }
+  #   payload: torch {on:bool} / zoom {ratio: number 1.0~10.0} / set-tier {tier: TierLabel} / switch-camera {}
+  - { name: control-ack, dir: "publisher→S→viewer", fields_in: { type: const, to: "viewerId", action: same, ok: bool, message: "string?" }, fields_out: { type: const, from: "pubId", action: same, ok: bool, message: "string?" } }
+
+  # ── 统计与状态（发布者 1Hz 节流） ──
+  - { name: stats,       dir: "publisher→S→viewer", fields_out: { type: const, from: "pubId", encFps: number, bitrateBps: number, encodeMs: number, batteryPct: "number|null", thermal: "none|light|moderate|severe" } }
+  - { name: media-state, dir: "publisher→S→viewer", fields_out: { type: const, from: "pubId", tier: "{width,height,fps,bitrateBps,label}", reason: "set|abr-degrade|abr-recover|camera-switch|reconnect" } }
+
+  # ── 结束 ──
+  - { name: bye, dir: "C→S", fields: { type: const } }   # 服务端广播对应 left 事件并关闭连接
+
+tiers:                                   # D-011；label 全局唯一口径（glossary.md 同步）
+  - { label: "1080p30",  width: 1920, height: 1080, fps: 30, bitrateBps: 4000000,  default: true }
+  - { label: "1080p60",  width: 1920, height: 1080, fps: 60, bitrateBps: 8000000 }
+  - { label: "1440p30",  width: 2560, height: 1440, fps: 30, bitrateBps: 10000000 }
+  - { label: "2160p30",  width: 3840, height: 2160, fps: 30, bitrateBps: 20000000, note: "4K，需能力探测通过" }
+  - { label: "2160p60",  width: 3840, height: 2160, fps: 60, bitrateBps: 35000000, note: "实验档" }
+  - { label: "auto",     note: "set-tier 专用：回到默认 1080p30，且允许 SDK 自适应" }
+
+validation:
+  - "code 必须为 /^[0-9]{6}$/"
+  - "id 必须为 UUIDv4 形式；to/from 必须指向同房间在线对端，否则 S→C error 1002（不关闭连接）"
+  - "sdp 为 SDP 文本；candidate.sdpMLineIndex 为 int，sdpMid 可为 null"
+  - "stats 由发布者本地 1Hz 节流；服务端不做节流但转发时附加 from"
