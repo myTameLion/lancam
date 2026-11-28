@@ -1,5 +1,6 @@
-# LanCam 观众端一键启动（D-013：仅需 Node.js >= 20）
+﻿# LanCam 观众端一键启动（D-013：仅需 Node.js >= 20）
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $node = Get-Command node -ErrorAction SilentlyContinue

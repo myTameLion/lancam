@@ -1,17 +1,27 @@
 @echo off
-rem LanCam 观众端一键启动（D-013：仅需 Node.js >= 20）
+rem LanCam viewer quick start. Requires only Node.js >= 20.
+rem Chinese guide: see README.md. Default port 8080, change via PORT env var.
+chcp 65001 >nul
+cd /d "%~dp0"
+
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [LanCam] 未检测到 Node.js，请先安装 https://nodejs.org/（20 以上版本）后重试。
+  echo [LanCam] Node.js not found. Please install Node.js 20+ from https://nodejs.org/ and retry.
+  echo [LanCam] Or run start-web.ps1 / npm run dev:server instead.
   pause
   exit /b 1
 )
-cd /d "%~dp0"
+
 if not exist "release\server\index.cjs" (
-  echo [LanCam] 缺少 release\server\index.cjs —— 请先在仓库根目录执行 npm install ^&^& npm run release
+  echo [LanCam] Missing release\server\index.cjs
+  echo [LanCam] Build it first at repo root: npm install , then npm run release
   pause
   exit /b 1
 )
-echo [LanCam] 启动中... 默认地址 http://localhost:8080 （可用 PORT 环境变量改端口，Ctrl+C 停止）
+
+echo [LanCam] Starting server... Open http://localhost:8080 in your browser.
+echo [LanCam] Press Ctrl+C to stop. Change port via PORT env var, e.g. set PORT=9000
 node release\server\index.cjs
+echo.
+echo [LanCam] Server exited.
 pause
