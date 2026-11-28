@@ -144,16 +144,20 @@ class MainActivity : Activity() {
         btnStop.setOnClickListener { onStopClicked() }
 
         btnFlip.setOnClickListener {
-            engine?.switchCamera { ok ->
-                if (!ok) Toast.makeText(this, "无可用对面相机", Toast.LENGTH_SHORT).show()
+            safeEngine("翻转相机失败") { eng ->
+                eng.switchCamera { ok ->
+                    if (!ok) Toast.makeText(this, "无可用对面相机", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
         btnTorch.setOnClickListener {
-            val ok = engine?.setTorch(!torchOn) ?: false
-            torchOn = if (ok) !torchOn else torchOn
-            btnTorch.alpha = if (torchOn) 1.0f else 0.6f
-            if (!ok) Toast.makeText(this, "设备无闪光灯或为前置相机", Toast.LENGTH_SHORT).show()
+            safeEngine("补光失败") { eng ->
+                val ok = eng.setTorch(!torchOn)
+                torchOn = if (ok) !torchOn else torchOn
+                btnTorch.alpha = if (torchOn) 1.0f else 0.6f
+                if (!ok) Toast.makeText(this, "设备无闪光灯或为前置相机", Toast.LENGTH_SHORT).show()
+            }
         }
 
         // 变焦滑条 1.0~10.0（进度 0~90 → ratio = 1 + progress/10）
@@ -162,12 +166,21 @@ class MainActivity : Activity() {
                 if (!fromUser) return
                 val ratio = 1.0f + progress / 10.0f
                 zoomLabel.text = String.format("%.1fx", ratio)
-                engine?.setZoom(ratio)
+                safeEngine("变焦失败") { eng -> eng.setZoom(ratio) }
             }
 
             override fun onStartTrackingTouch(bar: SeekBar) {}
             override fun onStopTrackingTouch(bar: SeekBar) {}
         })
+    }
+
+    /** 引擎调用防崩包装：SDK 抛异常只提示不闪退 */
+    private inline fun safeEngine(failHint: String, block: (LanCamEngine) -> Unit) {
+        try {
+            engine?.let(block)
+        } catch (e: Exception) {
+            Toast.makeText(this, "$failHint：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private var torchOn = false
@@ -216,19 +229,28 @@ class MainActivity : Activity() {
     private fun onStartClicked() {
         // 前台服务保活（camera 类型），再启动推流
         val svcIntent = Intent(this, StreamService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            startForegroundService(svcIntent)
-        } else {
-            startService(svcIntent)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(svcIntent)
+            } else {
+                startService(svcIntent)
+            }
+            engine?.startStreaming()
+        } catch (e: Exception) {
+            Toast.makeText(this, "启动推流失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            return
         }
-        engine?.startStreaming()
         btnStop.isEnabled = true
         btnStart.isEnabled = false
     }
 
     private fun onStopClicked() {
-        engine?.stopStreaming()
-        stopService(Intent(this, StreamService::class.java))
+        try {
+            engine?.stopStreaming()
+            stopService(Intent(this, StreamService::class.java))
+        } catch (e: Exception) {
+            Toast.makeText(this, "停止失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+        }
         btnStop.isEnabled = false
         btnStart.isEnabled = true
     }
@@ -238,7 +260,11 @@ class MainActivity : Activity() {
     private fun attachPreview() {
         if (attachedPreview != null || !enginePrepared) return
         val eng = engine ?: return
-        attachedPreview = eng.attachPreview(previewContainer)
+        try {
+            attachedPreview = eng.attachPreview(previewContainer)
+        } catch (e: Exception) {
+            Toast.makeText(this, "预览附加失败：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun releasePreview() {
@@ -269,18 +295,12 @@ class MainActivity : Activity() {
 
     // ───────────────────────── deep link 与持久化 ─────────────────────────
 
-    /** lancam://pair?h=192.168.1.20&p=8080&c=123456 → 预填表单 */
+    /** lancam://pair?h=192.168.1.20&p=8080&c=123456 → 预填表单（解析逻辑在 PairUrlParser，纯 Kotlin 可单测） */
     private fun handleDeepLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "lancam" && data.host == "pair") {
-            data.getQueryParameter("h")?.let { editServer.setText(it) }
-            data.getQueryParameter("c")?.let { editCode.setText(it) }
-            data.getQueryParameter("p")?.let { p ->
-                // 端口并入地址框（buildServerUrl 已有默认端口逻辑）
-                val host = editServer.text.toString().trim()
-                if (host.isNotEmpty() && !host.contains(":")) editServer.setText("$host:$p")
-            }
-        }
+        val info = PairUrlParser.parse(data.scheme, data.host, data.query) ?: return
+        editServer.setText(if (info.port == 8080) info.host else "${info.host}:${info.port}")
+        editCode.setText(info.code)
     }
 
     /** 扫码返回结果（ScannerActivity setResult）预填 */

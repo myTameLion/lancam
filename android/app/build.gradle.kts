@@ -41,4 +41,6 @@ dependencies {
     implementation(project(":lan-stream-sdk"))
     // 二维码扫描（仅 core，无 AndroidX Camera 依赖）
     implementation("com.google.zxing:core:3.5.3")
+    // 纯 JVM 单测（PairUrlParser / YuvLuminanceSampler）
+    testImplementation("junit:junit:4.13.2")
 }
