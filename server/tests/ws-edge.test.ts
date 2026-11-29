@@ -122,4 +122,28 @@ describe('WS 边界场景', () => {
     const w = await after.recv((m) => m.type === 'welcome', 2000);
     expect(w.publishers).toHaveLength(0);
   });
+
+  it('配对码覆盖式 claim（D-016）：旧码立即失效、新码生效', async () => {
+    const { wsUrl, http } = await start();
+    await claimRoom(http, '111111');
+    // 覆盖 claim
+    const second = await claimRoom(http, '222222');
+    expect(second.body.ok).toBe(true);
+
+    // 旧码 hello → 1001 + 4401
+    const stale = new Sock(wsUrl);
+    await stale.open();
+    helloPublisher(stale, uuid(50), '111111', 'Old');
+    const err = await stale.recv((m) => m.type === 'error', 2000);
+    expect(err.code).toBe(1001);
+    const staleClosed = await new Promise<number>((resolve) => stale.ws.on('close', (c) => resolve(c)));
+    expect(staleClosed).toBe(4401);
+
+    // 新码 hello → welcome
+    const fresh = new Sock(wsUrl);
+    await fresh.open();
+    helloPublisher(fresh, uuid(51), '222222', 'New');
+    const w = await fresh.recv((m) => m.type === 'welcome', 2000);
+    expect(w.roomId).toBe('default');
+  });
 });

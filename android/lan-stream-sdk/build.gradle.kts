@@ -38,6 +38,9 @@ dependencies {
     // 信令 WebSocket
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // JVM 单测（TierSelector 纯 Kotlin）
+    // JVM 单测（TierSelector/SizeSelector/FpsRangePicker/LanCamConfig）
     testImplementation("junit:junit:4.13.2")
+    // 真 org.json 实现：android.jar 里的 org.json 是抛异常的 stub，
+    // 单测 classpath 挂真实现后 SignalMessages 编解码可直接 JVM 测试（无需 Robolectric）
+    testImplementation("org.json:json:20240303")
 }
