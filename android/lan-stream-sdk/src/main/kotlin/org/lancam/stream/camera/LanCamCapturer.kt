@@ -183,25 +183,9 @@ class LanCamCapturer(
         return enumCamerasInternal().firstOrNull { it.id == id }
     }
 
-    /** 选择输出尺寸：先按目标比例严格过滤（容差内），取面积最接近者；无比例匹配时按"面积差主导+比例差重罚"兜底，杜绝选出比例明显不符的尺寸 */
-    private fun chooseOutputSize(sizes: List<CameraSize>, targetW: Int, targetH: Int, ratio: org.lancam.stream.AspectRatio): CameraSize {
-        if (sizes.isEmpty()) return CameraSize(targetW, targetH)
-        val targetArea = targetW * targetH
-        val targetRatioValue = targetW.toDouble() / targetH
-        val ratioTolerance = org.lancam.stream.tier.TierSelector.RATIO_TOLERANCE
-
-        // 1) 比例严格匹配（如 16:9 → 1920×1080/3840×2160；4:3 → 1440×1080；1:1 → 1080×1080）
-        sizes.filter {
-            kotlin.math.abs(it.width.toDouble() / it.height - ratio.sw.toDouble() / ratio.sh) <= ratioTolerance
-        }.minByOrNull { kotlin.math.abs(it.area - targetArea) }?.let { return it }
-
-        // 2) 无该比例输出：退回旧策略，但比例差权重提高（0.5），显著偏离目标比例的尺寸基本不会被选中
-        return sizes.minByOrNull { s ->
-            val areaDiff = kotlin.math.abs(s.area - targetArea)
-            val ratioDiff = kotlin.math.abs(s.width.toDouble() / s.height - targetRatioValue)
-            areaDiff + (ratioDiff * targetArea * 0.5).toInt()
-        } ?: sizes.first()
-    }
+    /** 选择输出尺寸：委托纯逻辑 [SizeSelector]（比例严格优先，可单测） */
+    private fun chooseOutputSize(sizes: List<CameraSize>, targetW: Int, targetH: Int, ratio: org.lancam.stream.AspectRatio): CameraSize =
+        SizeSelector.choose(sizes, targetW, targetH, ratio)
 
     private fun enumCamerasInternal(): List<CameraDeviceInfo> {
         val list = mutableListOf<CameraDeviceInfo>()
@@ -466,18 +450,11 @@ class LanCamCapturer(
         }
     }
 
-    /** 选择最接近目标帧率的 AE FPS Range（含目标值优先，否则取上限最接近的） */
+    /** 选择最接近目标帧率的 AE FPS Range：委托纯逻辑 [FpsRangePicker]（固定档优先，可单测） */
     private fun chooseFpsRange(): Range<Int>? {
         if (fpsRanges.isEmpty()) return null
-        return fpsRanges.minByOrNull {
-            val lo = it.lower.coerceAtLeast(1)
-            val hi = it.upper
-            val dLo = kotlin.math.abs(lo - targetFps)
-            val dHi = kotlin.math.abs(hi - targetFps)
-            // 固定档（lo==hi）能精确控帧率，优先
-            val fixedBonus = if (lo == hi) 0 else 1
-            (dLo + dHi) * 10 + fixedBonus
-        }
+        val picked = FpsRangePicker.pick(fpsRanges.map { it.lower to it.upper }, targetFps) ?: return null
+        return Range(picked.first, picked.second)
     }
 
     // ───────────────────────── 帧 → VideoFrame ─────────────────────────
